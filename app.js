@@ -377,7 +377,10 @@
 
     var groups = {};
     shifts.forEach(function(shift) {
-      var dateKey = shift.clock_in ? shift.clock_in.slice(0, 10) : 'Unknown';
+      var start = new Date(shift.clock_in);
+      var dateKey = shift.clock_in && !isNaN(start.getTime())
+        ? start.getFullYear() + '-' + String(start.getMonth() + 1).padStart(2, '0') + '-' + String(start.getDate()).padStart(2, '0')
+        : 'Unknown';
       if (!groups[dateKey]) {
         groups[dateKey] = {
           dateKey: dateKey,
@@ -413,6 +416,7 @@
         yesterday.setDate(yesterday.getDate() - 1);
         var dayDiff = Math.round((today - date) / (1000 * 60 * 60 * 24));
         var options = { weekday: 'short', day: 'numeric', month: 'short' };
+        if (date.getFullYear() !== today.getFullYear()) options.year = 'numeric';
         var dateStr = date.toLocaleDateString('en-AU', options);
         if (dayDiff === 0) {
           group.dateLabel = 'Today, ' + dateStr;
@@ -469,10 +473,16 @@
   // ===== My Shifts View =====
 
   var currentShiftsView = 'worked'; // 'worked' | 'scheduled'
+  var workedShifts = [];
+  var shiftsRequest = 0;
+  var HISTORY_PAGE_SIZE = 30;
 
   function initShiftsToggle() {
     var workedBtn = document.getElementById('shifts-toggle-worked');
     var scheduledBtn = document.getElementById('shifts-toggle-scheduled');
+    var olderBtn = document.getElementById('shifts-load-older');
+
+    if (olderBtn) olderBtn.addEventListener('click', function() { return loadMyShifts(true); });
 
     if (workedBtn) {
       workedBtn.addEventListener('click', function() {
@@ -504,19 +514,29 @@
     }
   }
 
-  async function loadMyShifts() {
+  async function loadMyShifts(loadOlder) {
     var shiftsList = document.getElementById('shifts-list');
     var shiftsLoading = document.getElementById('shifts-loading');
     var shiftsEmpty = document.getElementById('shifts-empty');
+    var olderBtn = document.getElementById('shifts-load-older');
 
     if (!shiftsList || !shiftsLoading || !shiftsEmpty) return;
 
-    shiftsList.innerHTML = '';
+    var request = ++shiftsRequest;
+    var session = window.ClockAuth.getSession();
+    function isCurrentRequest() {
+      return request === shiftsRequest && window.ClockAuth.getSession() === session;
+    }
+    if (!loadOlder) {
+      workedShifts = [];
+      shiftsList.innerHTML = '';
+      if (olderBtn) olderBtn.classList.add('hidden');
+    }
+    if (olderBtn) olderBtn.disabled = true;
     shiftsLoading.classList.remove('hidden');
     shiftsEmpty.classList.add('hidden');
 
     try {
-      var session = window.ClockAuth.getSession();
       if (!session) {
         showToast('Not authenticated.', 'error');
         return;
@@ -525,7 +545,7 @@
       if (currentShiftsView === 'scheduled') {
         // Load roster entries grouped by day with lunch/dinner distinction
         var roster = await window.ClockDB.getMyRoster(30);
-        shiftsLoading.classList.add('hidden');
+        if (!isCurrentRequest()) return;
 
         if (!roster || roster.length === 0) {
           shiftsEmpty.textContent = 'No upcoming shifts scheduled';
@@ -583,16 +603,20 @@
         });
       } else {
         // Load worked shifts
-        var shifts = await window.ClockDB.getStaffShifts(session.id, 30);
-        shiftsLoading.classList.add('hidden');
+        var shifts = await window.ClockDB.getStaffShifts(session.id, HISTORY_PAGE_SIZE + 1, workedShifts.length);
+        if (!isCurrentRequest()) return;
 
-        if (!shifts || shifts.length === 0) {
+        workedShifts = workedShifts.concat(shifts.slice(0, HISTORY_PAGE_SIZE));
+        if (olderBtn) olderBtn.classList.toggle('hidden', shifts.length <= HISTORY_PAGE_SIZE);
+        if (workedShifts.length === 0) {
           shiftsEmpty.textContent = 'No shifts recorded yet';
           shiftsEmpty.classList.remove('hidden');
           return;
         }
 
-        var grouped = groupShiftsByDate(shifts);
+        // Regroup across page boundaries so split shifts share one daily total.
+        shiftsList.innerHTML = '';
+        var grouped = groupShiftsByDate(workedShifts);
         grouped.forEach(function(group) {
           var dateGroup = document.createElement('div');
           dateGroup.className = 'date-group';
@@ -624,9 +648,14 @@
         });
       }
     } catch (error) {
+      if (!isCurrentRequest()) return;
       console.error('Failed to load shifts:', error);
-      shiftsLoading.classList.add('hidden');
       showToast('Failed to load shifts. ' + (error.message || ''), 'error');
+    } finally {
+      if (isCurrentRequest()) {
+        shiftsLoading.classList.add('hidden');
+        if (olderBtn) olderBtn.disabled = false;
+      }
     }
   }
 
@@ -757,11 +786,44 @@
 
   // ===== Session Event Handlers =====
 
+  var shiftHistoryDismissed = new Set();
+
+  function updateShiftHistoryBanner(session) {
+    var banner = document.getElementById('shift-history-banner');
+    if (!banner) return;
+    var dismissed = !session || shiftHistoryDismissed.has(session.id);
+    if (!dismissed) {
+      try {
+        dismissed = localStorage.getItem('shift-history-dismissed:' + session.id) === '1';
+      } catch (error) {
+        // The banner still works in memory when browser storage is unavailable.
+      }
+    }
+    banner.classList.toggle('hidden', dismissed);
+  }
+
+  function initShiftHistoryBanner() {
+    var dismiss = document.getElementById('shift-history-banner-dismiss');
+    if (!dismiss) return;
+    dismiss.addEventListener('click', function() {
+      var session = window.ClockAuth.getSession();
+      if (!session) return;
+      shiftHistoryDismissed.add(session.id);
+      try {
+        localStorage.setItem('shift-history-dismissed:' + session.id, '1');
+      } catch (error) {
+        // Fall back to the in-memory dismissal.
+      }
+      updateShiftHistoryBanner(session);
+    });
+  }
+
   async function handleLogin() {
     try {
       if (!window.ClockDB || !window.ClockAuth) return;
       var session = window.ClockAuth.getSession();
       if (!session) return;
+      updateShiftHistoryBanner(session);
 
       var activeShift = await window.ClockDB.getActiveShift(session.id);
       if (window.ClockAuth.getSession() !== session) return;
@@ -791,6 +853,13 @@
   }
 
   function handleLogout() {
+    updateShiftHistoryBanner(null);
+    shiftsRequest++;
+    workedShifts = [];
+    var shiftsList = document.getElementById('shifts-list');
+    var olderBtn = document.getElementById('shifts-load-older');
+    if (shiftsList) shiftsList.innerHTML = '';
+    if (olderBtn) olderBtn.classList.add('hidden');
     currentShift = null;
     upcomingRoster = null;
     stopDurationTimer();
@@ -822,6 +891,7 @@
     initClockAction();
     initNavigation();
     initShiftsToggle();
+    initShiftHistoryBanner();
 
     window.addEventListener('session:login', handleLogin);
     window.addEventListener('session:restored', handleLogin);

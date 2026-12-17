@@ -460,24 +460,22 @@
    *
    * @param {string} staffId
    * @param {number} limit - Max rows (default 30)
-   * @param {number} daysBack - Only shifts within last N days (default 7)
+   * @param {number} offset - Number of rows to skip (default 0)
    * @returns {Promise<Array>}
    */
-  async function getStaffShifts(staffId, limit, daysBack) {
+  async function getStaffShifts(staffId, limit, offset) {
     limit = limit !== undefined ? limit : 30;
-    daysBack = daysBack !== undefined ? daysBack : 7;
+    offset = offset || 0;
 
     var client = getClient();
-    var since = new Date();
-    since.setDate(since.getDate() - daysBack);
 
     var result = await client
       .from('shifts')
       .select('id, staff_id, clock_in, clock_out, clock_in_adjusted, clock_out_adjusted, notes, created_at')
       .eq('staff_id', staffId)
-      .gte('clock_in', since.toISOString())
       .order('clock_in', { ascending: false })
-      .limit(limit);
+      .order('id', { ascending: false })
+      .range(offset, offset + limit - 1);
 
     if (result.error) {
       throw new Error('Failed to get shifts: ' + result.error.message);

@@ -80,6 +80,15 @@
 
         <!-- Main Content -->
         <main class="p-4 pb-24">
+            <aside id="shift-history-banner" aria-label="Shift history update" class="hidden mb-4 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
+                <div class="flex items-start justify-between gap-3">
+                    <div class="min-w-0">
+                        <p class="font-semibold">Your full shift history is now available</p>
+                        <p class="mt-1">Open My Shifts, choose Worked, then tap Load Older Shifts.</p>
+                    </div>
+                    <button type="button" id="shift-history-banner-dismiss" class="shrink-0 rounded px-2 py-2 font-semibold hover:bg-blue-100">Got it</button>
+                </div>
+            </aside>
             <!-- Status Card -->
             <div class="bg-white rounded-lg shadow-md p-6 mb-4">
                 <div id="status-indicator" class="status-indicator mb-4">
@@ -158,6 +167,7 @@
                 <div class="loading-spinner"></div>
                 <p class="text-gray-600 mt-2">Loading shifts...</p>
             </div>
+            <button type="button" id="shifts-load-older" class="hidden mt-4 w-full rounded-lg bg-blue-700 px-4 py-3 font-semibold text-white disabled:opacity-50">Load Older Shifts</button>
             <div id="shifts-empty" class="text-center py-8 hidden">
                 <p class="text-gray-600">No shifts recorded yet</p>
             </div>
@@ -448,9 +458,9 @@
     <!-- Scripts -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="config.js"></script>
-    <script src="db.js?v=53"></script>
+    <script src="db.js?v=54"></script>
     <script src="auth.js?v=52"></script>
-    <script src="app.js?v=52"></script>
+    <script src="app.js?v=54"></script>
     <script src="admin-timesheet.js?v=53"></script>
     <script src="admin-roster.js?v=45"></script>
     <script src="admin.js?v=52"></script>
